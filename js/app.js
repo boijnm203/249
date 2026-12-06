@@ -1,6 +1,6 @@
 (function () {
   var appEl = document.getElementById("app");
-  var state = { screen: "home", session: null, modal: false, toast: "", heard: -1, fanfare: "", lastPhase: "", fbTick: -1, fbTitle: "" };
+  var state = { screen: "home", session: null, modal: false, toast: "", heard: -1, fanfare: "", lastPhase: "", fbTick: -1, fbTitle: "", tipKey: "", tipText: "", homeTip: "" };
   var audioCtx = null;
   var C = UI.COPY;
   var icon = UI.icon;
@@ -19,6 +19,19 @@
 
   function credit() {
     return '<p class="credit">' + esc(C.credit) + "</p>";
+  }
+
+  function marwanBubble(ctx) {
+    var key = [ctx.phase, ctx.lessonId || "", ctx.atomId || "", ctx.ok === true ? "1" : ctx.ok === false ? "0" : "x", ctx.stable || ""].join("|");
+    if (state.tipKey !== key) {
+      state.tipKey = key;
+      state.tipText = Marwan.tip(ctx);
+    }
+    var mood = Marwan.mood(ctx.phase, ctx.ok);
+    return '<aside class="marwan mood-' + mood + '" aria-label="مروان">' +
+      '<div class="marwan-avatar">' + Marwan.avatar + "</div>" +
+      '<div class="marwan-bubble"><span class="marwan-name">مروان</span><p>' + esc(state.tipText) + "</p></div>" +
+      "</aside>";
   }
 
   function tone(ok) {
@@ -107,7 +120,7 @@
   function orbInner(st, index) {
     if (st.done) return icon("check");
     if (!st.open) return icon("lock");
-    if (st.current) return '<span class="orb-num">' + (index + 1) + "</span>";
+    if (st.current) return icon("play");
     return '<span class="orb-num">' + (index + 1) + "</span>";
   }
 
@@ -126,6 +139,11 @@
       : C.homeHintDone;
     var examReady = COURSE.lessons.every(function (l) { return data.mastered[l.id]; });
     var current = nextOpenLesson(data);
+    var cheer = current
+      ? "يلا نكمّل المسار"
+      : examReady && !data.examPassed
+        ? "ورّينا مستواك في الاختبار"
+        : "ما شاء الله، المسار ماشي";
 
     var items = COURSE.lessons.map(function (lesson, index) {
       var st = lessonState(data, index);
@@ -135,33 +153,35 @@
       return '<button class="' + cls + '" data-act="open-lesson" data-id="' + lesson.id + '"><span class="orb">' + orbInner(st, index) + '</span><span><strong>' + esc(lesson.title) + "</strong><small>" + esc(lesson.blurb) + " · " + status + "</small></span></button>";
     }).join("");
 
-    var examCls = "path-item" + (data.examPassed ? " mastered" : examReady ? " open current" : " locked");
+    var examCls = "path-item exam-node" + (data.examPassed ? " mastered" : examReady ? " open current" : " locked");
     var examOrb = data.examPassed ? icon("check") : icon("exam");
     var examSub = data.examPassed ? C.examDone : examReady ? C.examReady : C.examLocked + total + C.examLockedTail;
 
-    var startBtn = "";
-    if (current) startBtn = '<div class="home-cta">' + primaryBtn("open-lesson", C.startLesson + current.title) + "</div>";
-    else if (examReady && !data.examPassed) startBtn = '<div class="home-cta">' + primaryBtn("exam", C.startExam) + "</div>";
-    else if (weak) startBtn = '<div class="home-cta">' + primaryBtn("review", C.startReview) + "</div>";
+    var foot = [];
+    if (current) foot.push(primaryBtn("open-lesson", C.startLesson + current.title));
+    else if (examReady && !data.examPassed) foot.push(primaryBtn("exam", C.startExam));
+    else if (weak) foot.push(primaryBtn("review", C.startReview));
+    foot.push('<p class="credit-bar">' + esc(C.credit) + "</p>");
 
-    return '<div class="shell">' +
-      '<header class="hero"><p class="bismillah">بسم الله الرحمن الرحيم</p><h1>' + icon("path", "hero-ico") + " " + esc(COURSE.title) + "</h1>" +
-      '<p class="sub">' + esc(COURSE.subtitle) + "</p>" +
-      '<p class="meta">' + esc(COURSE.university) + " · " + esc(COURSE.teacher) + "</p>" +
-      '<p class="cheer">' + esc(current ? "يلا نكمّل المسار" : examReady && !data.examPassed ? "ورّينا مستواك في الاختبار" : "ما شاء الله، المسار ماشي") + "</p></header>" +
-      '<section class="stats"><div class="rank"><strong>' + esc(rank.title) + "</strong><span>" + nums(done + " من " + total) + "</span></div>" +
+    var reviewBadge = weak ? '<span class="badge">' + weak + "</span>" : "";
+
+    return '<div class="shell home">' +
+      '<div class="app-bar"><div class="brand"><span class="brand-mark">' + icon("path") + "</span><span><strong>" + esc(COURSE.title) + "</strong><small>" + nums(done + " من " + total) + " · " + esc(rank.title) + "</small></span></div>" +
+      '<button class="chip-btn" data-act="sound">' + (data.sound ? icon("sound") : icon("mute")) + "</button></div>" +
+      '<p class="cheer-line">' + esc(cheer) + "</p>" +
+      marwanBubble({ phase: "home", stable: "home-" + done + "-" + (current ? current.id : "end") }) +
+      '<section class="stats">' +
       '<div class="meters"><div class="meter">' + icon("points") + "<span>" + C.points + "</span><b>" + nums(String(data.xp)) + "</b></div>" +
       '<div class="meter">' + icon("streak") + "<span>" + C.streak + "</span><b>" + nums(data.streak + C.day) + "</b></div></div>" +
       '<div class="goal"><div class="bar"><span style="width:' + goalPct + '%"></span></div>' +
       "<small>" + nums(data.xpToday + " من " + COURSE.dailyGoal + C.ofToday) + " · " + nums(hint) + "</small></div>" +
-      '<div class="tools"><button class="mini icon-btn" data-act="sound">' + (data.sound ? icon("sound") + " " + C.soundOn : icon("mute") + " " + C.soundOff) + '</button><span class="muted">' + icon("review", "tiny") + " " + nums(weak + C.reviewCount) + "</span></div>" +
-      startBtn +
       "</section>" +
       '<div class="path">' +
-      '<button class="path-item open" data-act="review"><span class="orb">' + (weak ? '<span class="orb-num">' + weak + "</span>" : icon("review")) + '</span><span><strong>' + C.reviewTitle + "</strong><small>" + (weak ? C.reviewBusy : C.reviewEmpty) + "</small></span></button>" +
+      '<button class="path-item open review-node" data-act="review"><span class="orb">' + icon("review") + reviewBadge + '</span><span><strong>' + C.reviewTitle + "</strong><small>" + (weak ? C.reviewBusy : C.reviewEmpty) + "</small></span></button>" +
       items +
       '<button class="' + examCls + '" data-act="exam"><span class="orb">' + examOrb + '</span><span><strong>' + C.examTitle + "</strong><small>" + examSub + "</small></span></button></div>" +
-      credit() +
+      '<p class="about-line">' + esc(COURSE.university) + " · " + esc(COURSE.teacher) + "</p>" +
+      cta(foot) +
       "</div>";
   }
 
@@ -245,7 +265,29 @@
       '</div><div class="progress" style="margin-top:8px"><span style="width:' + Math.round(v.progress * 100) + '%"></span></div></div>';
 
     var body = '<p class="eyebrow">' + esc(v.banner || "") + "</p>";
-    if (v.empty) body += '<div class="card"><h2>' + icon("check", "inline") + " " + C.reviewEmptyCard + "</h2><p>" + C.reviewEmptyBody + "</p></div>";
+    var tipPhase = v.phase;
+    var tipOk = v.feedback ? v.feedback.ok : (v.result ? v.result.passed : undefined);
+    if (v.phase === "feedback") tipPhase = "feedback";
+    else if (v.phase === "result") tipPhase = "result";
+    else if (v.phase === "replay-teach") tipPhase = "teach";
+    else if (v.phase === "replay-ask" || v.phase === "repair" || v.phase === "check") tipPhase = "ask";
+    else if (v.mode === "review" && (v.phase === "teach" || v.phase === "ask")) tipPhase = v.phase === "teach" ? "review" : "ask";
+    else if (v.mode === "exam" && v.phase === "ask") tipPhase = "exam";
+
+    if (v.empty) {
+      body += marwanBubble({ phase: "review" });
+      body += '<div class="card"><h2>' + icon("check", "inline") + " " + C.reviewEmptyCard + "</h2><p>" + C.reviewEmptyBody + "</p></div>";
+    }
+
+    if (v.teach || v.question || v.recovery || v.bridge || v.result) {
+      body += marwanBubble({
+        phase: tipPhase,
+        lessonId: v.lessonId,
+        atomId: v.phase === "teach" || v.phase === "replay-teach" ? v.atomId : (v.phase === "ask" || v.phase === "repair" ? v.atomId : null),
+        ok: tipOk
+      });
+    }
+
     if (v.teach) body += '<div class="card"><h2>' + (v.part ? nums(C.partWord + v.part) : C.reviewWord) + "</h2><p>" + esc(v.teach) + "</p></div>";
     if (v.question) body += '<div class="card' + (v.feedback && !v.feedback.ok ? " shake" : "") + '">' + renderQuestion(v.question) + "</div>";
     if (v.feedback) {
